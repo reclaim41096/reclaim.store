@@ -45,7 +45,7 @@ export function ProductCard({ product }: { product: ProductSummary }) {
           <LuArrowUpRight size={18} />
         </span>
       </div>
-      <div className="flex flex-col gap-1.5 p-4">
+      <div className="flex flex-col gap-1.5 p-3 sm:p-4">
         <span className="text-xs font-semibold uppercase tracking-wide text-brand">
           {product.category.name}
         </span>

@@ -67,7 +67,7 @@ export default async function HomePage() {
             View all <LuArrowRight size={16} className="ml-1 inline-block align-[-3px]" />
           </Link>
         </div>
-        <div className="grid grid-cols-1 gap-5 min-[480px]:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
           {bestSellers.map((p, i) => (
             <Reveal key={p.id} delay={i * 80}>
               <ProductCard product={p} />
