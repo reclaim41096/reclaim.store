@@ -70,7 +70,10 @@ export function ProductForm({ categories, initial }: { categories: Category[]; i
 
   const [name, setName] = useState(initial?.name ?? '');
   const [slug, setSlug] = useState(initial?.slug ?? '');
-  const [slugEdited, setSlugEdited] = useState(isEdit);
+  // A fresh duplicate's link keeps following the name while it is still a draft
+  const [slugEdited, setSlugEdited] = useState(
+    isEdit && !(initial?.status === 'draft' && /-copy(-\d+)?$/.test(initial.slug)),
+  );
   const [description, setDescription] = useState(initial?.description ?? '');
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? categories[0]?.id ?? '');
   const [skuPrefix, setSkuPrefix] = useState(initial?.skuPrefix ?? '');
@@ -105,8 +108,8 @@ export function ProductForm({ categories, initial }: { categories: Category[]; i
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!slugEdited) setSlug(slugify(name));
-  }, [name, slugEdited]);
+    if (!slugEdited && name !== initial?.name) setSlug(slugify(name));
+  }, [name, slugEdited, initial?.name]);
 
   // Regenerate variant rows whenever option definitions change, preserving
   // price/sku/stock already entered for combos whose label is unchanged.

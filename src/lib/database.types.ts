@@ -427,7 +427,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      duplicate_product: { Args: { source_id: string }; Returns: string }
     }
     Enums: {
       order_status: "pending" | "processing" | "delivered" | "cancelled"

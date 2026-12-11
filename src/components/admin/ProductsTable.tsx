@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { LuPencil, LuSearch, LuX } from 'react-icons/lu';
 import { DeleteProductButton } from './DeleteProductButton';
+import { DuplicateProductButton } from './DuplicateProductButton';
 
 export type ProductRow = {
   id: string;
@@ -150,6 +151,7 @@ export function ProductsTable({ rows }: { rows: ProductRow[] }) {
                     <Link href={`/admin/products/${p.id}/edit`} className="rounded-lg p-1.5 text-ink-light hover:bg-brand-tint" aria-label="Edit">
                       <LuPencil size={18} />
                     </Link>
+                    <DuplicateProductButton productId={p.id} />
                     <DeleteProductButton productId={p.id} />
                   </div>
                 </td>
