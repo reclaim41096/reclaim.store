@@ -35,7 +35,7 @@ export async function getActiveProducts(sectionSlug?: string) {
        category:categories!inner(slug, name, section:sections!inner(slug, name)),
        product_variants(id, price, price_unit)`,
     )
-    .in('status', ['active', 'draft', 'out_of_stock']);
+    .in('status', ['active', 'out_of_stock']);
 
   if (sectionSlug) {
     query = query.eq('category.section.slug', sectionSlug);
@@ -73,6 +73,7 @@ export async function getProductBySlug(slug: string) {
        product_variants(id, sku, price, stock, image_url, price_unit, variant_option_values(option_value_id))`,
     )
     .eq('slug', slug)
+    .neq('status', 'draft')
     .maybeSingle();
 
   return product;
@@ -85,6 +86,7 @@ export async function getRelatedProducts(categorySlug: string, excludeSlug: stri
     .select('id, slug, name, base_price, cover_image_url, category:categories!inner(slug)')
     .eq('category.slug', categorySlug)
     .neq('slug', excludeSlug)
+    .neq('status', 'draft')
     .limit(limit);
 
   return data ?? [];
