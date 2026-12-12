@@ -87,7 +87,7 @@ export function ImageUploader({ images, onChange }: { images: string[]; onChange
       </div>
       <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleFiles(e.target.files)} />
       <p className="mt-3 text-xs text-ink-faint">
-        Any photo works: it&apos;s automatically cropped, placed on a white background and resized to the same square shot
+        Use photos taken on a white background: empty margins are trimmed and the photo is resized to the same square shot
         size. The first image is the cover.
       </p>
       {error && <p className="mt-2 text-sm text-danger">{error}</p>}
