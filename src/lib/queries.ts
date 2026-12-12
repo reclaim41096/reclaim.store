@@ -7,7 +7,7 @@ export type ProductSummary = {
   base_price: number;
   status: 'active' | 'draft' | 'out_of_stock';
   cover_image_url: string | null;
-  category: { slug: string; name: string; section: { slug: string; name: string } };
+  category: { slug: string; name: string; position?: number; section: { slug: string; name: string } };
   variant_count: number;
   price_range: { min: number; max: number } | null;
   price_unit: string | null;
@@ -32,7 +32,7 @@ export async function getActiveProducts(sectionSlug?: string) {
     .from('products')
     .select(
       `id, slug, name, base_price, status, cover_image_url,
-       category:categories!inner(slug, name, section:sections!inner(slug, name)),
+       category:categories!inner(slug, name, position, section:sections!inner(slug, name)),
        product_variants(id, price, price_unit)`,
     )
     .in('status', ['active', 'out_of_stock']);
@@ -90,4 +90,29 @@ export async function getRelatedProducts(categorySlug: string, excludeSlug: stri
     .limit(limit);
 
   return data ?? [];
+}
+
+const SIZE_RE = /\s+(\d+(?:\.\d+)?)\s*(ML|LTR|L|G|KG)$/i;
+
+function familyAndSize(name: string) {
+  const m = name.match(SIZE_RE);
+  if (!m) return { family: name.toLowerCase(), ml: 0 };
+  const n = Number(m[1]);
+  const unit = m[2].toUpperCase();
+  return { family: name.replace(SIZE_RE, '').trim().toLowerCase(), ml: unit === 'ML' || unit === 'G' ? n : n * 1000 };
+}
+
+/** Listing order: by category, then product family together, sizes smallest to largest. */
+export function groupRelatedProducts(products: ProductSummary[]): ProductSummary[] {
+  return products
+    .map((p) => ({ p, ...familyAndSize(p.name) }))
+    .sort(
+      (a, b) =>
+        (a.p.category.position ?? 0) - (b.p.category.position ?? 0) ||
+        a.p.category.slug.localeCompare(b.p.category.slug) ||
+        a.family.localeCompare(b.family) ||
+        a.ml - b.ml ||
+        a.p.name.localeCompare(b.p.name),
+    )
+    .map((x) => x.p);
 }

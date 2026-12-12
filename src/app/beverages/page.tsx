@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { ProductListing } from '@/components/ProductListing';
-import { getActiveProducts } from '@/lib/queries';
+import { getActiveProducts, groupRelatedProducts } from '@/lib/queries';
 
 export const revalidate = 60;
 
@@ -11,7 +11,7 @@ export const metadata = {
 };
 
 export default async function BeveragesPage() {
-  const products = await getActiveProducts();
+  const products = groupRelatedProducts(await getActiveProducts());
   const beverages = products.filter((p) => p.category.section.slug === 'beverages');
 
   return (
