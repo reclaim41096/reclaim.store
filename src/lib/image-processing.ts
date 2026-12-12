@@ -1,17 +1,12 @@
 /**
  * Browser-side product photo normaliser.
- * Every upload becomes a square 1200x1200 JPEG on a pure white background with the product
- * cropped tight and centred at a consistent size, whatever the original colour/aspect ratio.
- *
- * Background removal: we sample the border of the photo, treat the dominant border colour as the
- * background and flood-fill inwards from the edges (tolerating soft gradients/shadows). This works
- * for plain studio / solid-colour backgrounds. Busy, multi-colour backgrounds are left as-is
- * (the photo is still cropped and placed on white).
+ * Every upload becomes a square 1200x1200 JPEG with the product centred on white.
+ * It only trims empty margins and resizes. It never removes or repaints the background,
+ * because that erased white and clear parts of bottles. Upload photos shot on white.
  */
 const OUT = 1200;
-const FILL = 0.86; // product occupies 86% of the canvas, so every shot has the same visual size
-const TOLERANCE = 38; // colour distance from the background reference
-const STEP = 9; // max colour change between neighbouring pixels (follows gradients)
+const FILL = 0.92; // cropped photo (incl. its margin) fills 92% of the canvas
+const TRIM_TOLERANCE = 8; // how far from the border colour a pixel must be to count as content
 
 function dist(r1: number, g1: number, b1: number, r2: number, g2: number, b2: number) {
   const dr = r1 - r2, dg = g1 - g2, db = b1 - b2;
@@ -60,7 +55,7 @@ export async function processProductImage(file: Blob): Promise<Blob> {
   const img = wctx.getImageData(0, 0, w, h);
   const d = img.data;
 
-  // 1. background reference = average colour of the border ring
+  // 1. background colour = average of the photo's border
   let br = 0, bg = 0, bb = 0, n = 0;
   const sample = (x: number, y: number) => {
     const i = (y * w + x) * 4;
@@ -70,68 +65,11 @@ export async function processProductImage(file: Blob): Promise<Blob> {
   for (let y = 0; y < h; y += 2) { sample(0, y); sample(w - 1, y); }
   br /= n; bg /= n; bb /= n;
 
-  // Is the border reasonably uniform? (otherwise don't try to cut anything out)
-  let spread = 0;
-  const probe = (x: number, y: number) => {
-    const i = (y * w + x) * 4;
-    spread += dist(d[i], d[i + 1], d[i + 2], br, bg, bb);
-  };
-  let probes = 0;
-  for (let x = 0; x < w; x += 4) { probe(x, 0); probe(x, h - 1); probes += 2; }
-  for (let y = 0; y < h; y += 4) { probe(0, y); probe(w - 1, y); probes += 2; }
-  const uniform = spread / probes < 40;
-
-  // 2. flood fill from the edges
-  const isBg = new Uint8Array(w * h);
-  if (uniform) {
-    const stack: number[] = [];
-    const push = (x: number, y: number) => {
-      const p = y * w + x;
-      if (!isBg[p]) {
-        const i = p * 4;
-        if (dist(d[i], d[i + 1], d[i + 2], br, bg, bb) < TOLERANCE) {
-          isBg[p] = 1;
-          stack.push(p);
-        }
-      }
-    };
-    for (let x = 0; x < w; x += 1) { push(x, 0); push(x, h - 1); }
-    for (let y = 0; y < h; y += 1) { push(0, y); push(w - 1, y); }
-    while (stack.length) {
-      const p = stack.pop()!;
-      const x = p % w, y = (p - x) / w;
-      const i = p * 4;
-      const neighbours: [number, number][] = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]];
-      for (const [nx, ny] of neighbours) {
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const np = ny * w + nx;
-        if (isBg[np]) continue;
-        const ni = np * 4;
-        const toRef = dist(d[ni], d[ni + 1], d[ni + 2], br, bg, bb);
-        const toPrev = dist(d[ni], d[ni + 1], d[ni + 2], d[i], d[i + 1], d[i + 2]);
-        if (toRef < TOLERANCE || (toPrev < STEP && toRef < TOLERANCE * 2.4)) {
-          isBg[np] = 1;
-          stack.push(np);
-        }
-      }
-    }
-    // Safety: if nearly everything (or nothing) was removed, the detection was wrong → keep photo as is
-    let removed = 0;
-    for (let p = 0; p < isBg.length; p += 1) removed += isBg[p];
-    const ratio = removed / isBg.length;
-    if (ratio > 0.97) isBg.fill(0);
-  }
-
-  // 3. paint background white, find the product bounding box
+  // 2. bounding box of everything that differs from the background (pixels are never repainted)
   let minX = w, minY = h, maxX = -1, maxY = -1;
-  for (let p = 0; p < isBg.length; p += 1) {
+  for (let p = 0; p < w * h; p += 1) {
     const i = p * 4;
-    if (isBg[p]) {
-      d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
-      continue;
-    }
-    // near-white pixels count as background for cropping purposes
-    if (d[i] > 244 && d[i + 1] > 244 && d[i + 2] > 244) continue;
+    if (dist(d[i], d[i + 1], d[i + 2], br, bg, bb) < TRIM_TOLERANCE) continue;
     const x = p % w, y = (p - x) / w;
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
@@ -139,9 +77,15 @@ export async function processProductImage(file: Blob): Promise<Blob> {
     if (y > maxY) maxY = y;
   }
   if (maxX < 0) { minX = 0; minY = 0; maxX = w - 1; maxY = h - 1; }
-  wctx.putImageData(img, 0, 0);
 
-  // 4. crop tight, scale to a fixed visual size, centre on a white square
+  // keep a safety margin so faint white edges of a bottle are not trimmed off
+  const pad = Math.round(Math.max(w, h) * 0.04);
+  minX = Math.max(0, minX - pad);
+  minY = Math.max(0, minY - pad);
+  maxX = Math.min(w - 1, maxX + pad);
+  maxY = Math.min(h - 1, maxY + pad);
+
+  // 3. crop, scale to a fixed visual size, centre on a white square
   const cropW = maxX - minX + 1;
   const cropH = maxY - minY + 1;
   const s = Math.min((OUT * FILL) / cropW, (OUT * FILL) / cropH);
