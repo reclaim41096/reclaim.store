@@ -58,6 +58,9 @@ export function Footer() {
               <FooterLink href="/about">About Reclaim</FooterLink>
               <FooterLink href="/contact">Contact</FooterLink>
               <FooterLink href="/cart">Your Cart</FooterLink>
+              <FooterLink href="/terms">Terms &amp; Conditions</FooterLink>
+              <FooterLink href="/refund-policy">Refund &amp; Return Policy</FooterLink>
+              <FooterLink href="/delivery-policy">Delivery Policy</FooterLink>
             </div>
           </div>
 

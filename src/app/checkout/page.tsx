@@ -14,6 +14,7 @@ import { NIGERIA_LOCATIONS, OTHER_CITY, STATES } from '@/lib/nigeria-locations';
 import { buildOrderMessage, whatsappUrl } from '@/lib/whatsapp';
 import { CheckoutSteps } from '@/components/CheckoutSteps';
 import { BackBar } from '@/components/BackBar';
+import { TermsGate } from '@/components/TermsGate';
 
 // Delivery is not charged on the site: cost is agreed with the customer on WhatsApp.
 const DELIVERY_FEE = 0;
@@ -28,6 +29,7 @@ export default function CheckoutPage() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [form, setForm] = useState({
     name: '',
@@ -48,6 +50,10 @@ export default function CheckoutPage() {
 
   const handleSubmit = async () => {
     if (items.length === 0) return;
+    if (!termsAccepted) {
+      setError('Please accept the Terms & Conditions to continue.');
+      return;
+    }
     if (!form.name.trim() || !form.phone.trim() || !form.address.trim() || !form.state || !finalCity) {
       setError('Please fill in your name, phone number, state, city and delivery address.');
       return;
@@ -312,7 +318,11 @@ export default function CheckoutPage() {
             <div className="flex justify-between">
               <span className="text-ink-light">Delivery</span>
               <span className={delivery > 0 ? '' : 'text-[13px] text-ink-muted'}>
-                {delivery > 0 ? formatNaira(delivery) : 'Agreed on WhatsApp'}
+                {delivery > 0
+                  ? formatNaira(delivery)
+                  : form.state === 'Lagos'
+                    ? 'Free (Lagos)'
+                    : 'Agreed before dispatch'}
               </span>
             </div>
           </div>
@@ -322,11 +332,13 @@ export default function CheckoutPage() {
             <span>{formatNaira(total)}</span>
           </div>
 
+          <TermsGate accepted={termsAccepted} onChange={(v) => { setTermsAccepted(v); if (v) setError(null); }} />
+
           {error && <p className="text-sm text-danger">{error}</p>}
 
           <button
             onClick={handleSubmit}
-            disabled={submitting || items.length === 0}
+            disabled={submitting || items.length === 0 || !termsAccepted}
             className="rounded-full bg-brand py-3.5 text-[15px] font-semibold text-white hover:bg-brand-dark disabled:bg-ink-faint"
           >
             {submitting ? (
@@ -337,9 +349,9 @@ export default function CheckoutPage() {
               'Pay with Paystack'
             )}
           </button>
-          <div className="text-center text-xs text-ink-faint">
-            By placing your order you agree to our Terms &amp; Returns Policy
-          </div>
+          {!termsAccepted && (
+            <div className="text-center text-xs text-ink-faint">Accept the Terms &amp; Conditions above to continue.</div>
+          )}
         </div>
       </div>
 
