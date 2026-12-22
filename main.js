@@ -1,0 +1,81 @@
+const {app,BrowserWindow,ipcMain,dialog,shell,clipboard,nativeImage,safeStorage}=require('electron'),path=require('path');
+const parse=require('./parser'),render=require('./render');
+const bridge=require('./bridge'),addMusic=require('./music'),shorts=require('./shorts');
+let win;
+app.whenReady().then(()=>{win=new BrowserWindow({width:1240,height:800,minWidth:900,minHeight:620,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.js')}});win.loadFile('index.html');win.on('page-title-updated',e=>{e.preventDefault();win.setTitle('Flowship '+app.getVersion())});checkForUpdate();bridge.listen(p=>win.webContents.send('progress',p))});
+app.on('window-all-closed',()=>app.quit());
+ipcMain.handle('pick',async(_,kind)=>{const r=await dialog.showOpenDialog(win,kind==='folder'?{properties:['openDirectory']}:kind==='video'?{properties:['openFile'],filters:[{name:'Video',extensions:['mp4','mov','mkv','m4v']}]}:{properties:['openFile'],filters:[{name:'Music',extensions:['mp3','wav','m4a']}]});return r.filePaths[0]||''});
+ipcMain.handle('copy',(_,t)=>clipboard.writeText(t));
+ipcMain.handle('show',(_,f)=>shell.showItemInFolder(f));
+ipcMain.handle('make',async(_,{script,ratio,captions,images,music,voice})=>{
+  const d=parse(script);d.voice=voice;if(ratio)d.ratio=ratio;if(captions)d.captions=captions;
+  if(d.errors.length)throw new Error(d.errors[0]);
+  const r=await dialog.showSaveDialog(win,{defaultPath:d.title.replace(/[^\w ]/g,'')+'.mp4'});
+  if(!r.filePath)return '';
+  await render(d,{images,music,out:r.filePath},p=>win.webContents.send('progress',p));
+  return r.filePath;
+});
+ipcMain.handle('flow',(_,{script,ratio,images,portraits})=>{
+  const d=parse(script);if(ratio)d.ratio=ratio;const p=parse(script).prompts.map(x=>x.replace(/(16:9|9:16) frame/,d.ratio+' frame'));
+  if(d.errors.length)throw new Error(d.errors[0]);
+  let folder=images,items=p.map((prompt,i)=>({n:i+1,prompt,tags:d.tags[i]}));
+  if(portraits){
+    folder=path.join(images,'references');require('fs').mkdirSync(folder,{recursive:true});
+    items=d.portraits.map(x=>({n:x.n,prompt:x.prompt.replace(/(16:9|9:16) frame/,d.ratio+' frame')}));
+  }
+  items=items.map(x=>({...x,tall:d.ratio==='9:16'})).filter(x=>!render.findImage(folder,x.n));
+  bridge.start(folder,items);return items.length;
+});
+ipcMain.handle('stop',()=>bridge.stop());
+ipcMain.handle('addon',()=>shell.openPath(path.join(process.resourcesPath,'extension')));
+// Downloads new GitHub releases in the background, then asks before restarting
+function checkForUpdate(){
+  if(!app.isPackaged)return;
+  const {autoUpdater}=require('electron-updater');
+  autoUpdater.on('error',e=>console.log('Update check failed:',e.message));
+  autoUpdater.on('update-downloaded',async i=>{
+    const r=await dialog.showMessageBox(win,{message:`Flowship ${i.version} is ready.`,detail:'Restart to update. Choose Later if a video is still being made.',buttons:['Restart now','Later'],cancelId:1});
+    if(r.response===0)autoUpdater.quitAndInstall(true,true);
+  });
+  autoUpdater.checkForUpdates().catch(()=>{});
+}
+// Small previews of the pictures already in the folder (cached so reopening is quick)
+const thumbCache=new Map();
+ipcMain.handle('thumbs',(_,{images,count})=>{
+  const out={};
+  for(let n=1;n<=count;n++){
+    const f=render.findImage(images,n);if(!f)continue;
+    try{
+      const key=f+require('fs').statSync(f).mtimeMs;
+      if(!thumbCache.has(key))thumbCache.set(key,nativeImage.createFromPath(f).resize({width:420,quality:'good'}).toDataURL());
+      out[n]={url:thumbCache.get(key),file:f};
+    }catch(e){}
+  }
+  return out;
+});
+ipcMain.handle('openimg',(_,f)=>shell.openPath(f));
+// Music under a finished video: loops the track, keeps the picture exactly as it is
+ipcMain.handle('addmusic',(_,o)=>addMusic(o,p=>win.webContents.send('musicprogress',p)));
+// Settings saved on this PC only (the Gemini key is encrypted with the Windows account when possible)
+const settingsFile=()=>path.join(app.getPath('userData'),'settings.json');
+const readSettings=()=>{try{return JSON.parse(require('fs').readFileSync(settingsFile(),'utf8'))}catch(e){return {}}};
+const writeSettings=s=>require('fs').writeFileSync(settingsFile(),JSON.stringify(s));
+const getKey=()=>{const s=readSettings();if(!s.key)return '';try{return s.enc?safeStorage.decryptString(Buffer.from(s.key,'base64')):s.key}catch(e){return ''}};
+ipcMain.handle('settings',()=>({hasKey:!!getKey()}));
+ipcMain.handle('savekey',(_,key)=>{
+  const s=readSettings();key=String(key||'').trim();delete s.model;
+  if(!key){delete s.key;delete s.enc}
+  else if(safeStorage.isEncryptionAvailable()){s.key=safeStorage.encryptString(key).toString('base64');s.enc=true}
+  else{s.key=key;s.enc=false}
+  writeSettings(s);return !!key;
+});
+// Shorts: find the best parts, then build each one as a 9:16 video
+ipcMain.handle('findshorts',(_,{script,count})=>{
+  const d=parse(script);if(d.errors.length)throw new Error(d.errors[0]);
+  return shorts.pick(d,{count,key:getKey(),model:readSettings().model,remember:m=>{const s=readSettings();s.model=m;writeSettings(s)}});
+});
+ipcMain.handle('makeshorts',(_,{script,parts,images,music,voice,captions,fit})=>{
+  const d=parse(script);d.voice=voice;if(captions)d.captions=captions;
+  if(d.errors.length)throw new Error(d.errors[0]);
+  return shorts.make(d,parts,{images,music,fit,folder:path.join(images,'Shorts')},render,p=>win.webContents.send('shortsprogress',p));
+});
